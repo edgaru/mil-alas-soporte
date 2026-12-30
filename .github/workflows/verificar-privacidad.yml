@@ -1,0 +1,68 @@
+name: Verificar privacidad de Mil Alas
+on:
+  workflow_run:
+    workflows: ["pages build and deployment", "Sitio de soporte de Mil Alas"]
+    branches: [gh-pages, main]
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  comprobar:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Comprobar el acceso anónimo y el contenido de las páginas ES y EN
+        env:
+          REVISION: ${{ github.event.workflow_run.head_sha || github.sha }}
+        shell: python
+        run: |
+          import hashlib
+          import os
+          import re
+          import time
+          import urllib.request
+
+          revision = os.environ["REVISION"]
+          if not re.fullmatch(r"[a-f0-9]{40}", revision):
+              raise ValueError("Revisión de Git no válida")
+          root = "https://edgaru.github.io/mil-alas-soporte/"
+          source = f"https://raw.githubusercontent.com/edgaru/mil-alas-soporte/{revision}/"
+          pages = ("privacidad.html", "soporte.html", "licencias.html", "index.html")
+
+          def fetch(url, html=False):
+              request = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
+              with urllib.request.urlopen(request, timeout=15) as result:
+                  if result.status != 200 or result.url != url:
+                      raise ValueError(f"Respuesta inesperada en {url}")
+                  if html and result.headers.get_content_type() != "text/html":
+                      raise ValueError(f"Tipo incorrecto para {url}")
+                  data = result.read(102401)
+                  if not data or len(data) > 102400:
+                      raise ValueError(f"Tamaño inesperado en {url}")
+                  return data
+
+          def check():
+              for name in pages:
+                  data = fetch(root + name, html=True)
+                  if data != fetch(source + name):
+                      raise ValueError(f"{name} difiere de la versión del despliegue")
+                  if name == "privacidad.html":
+                      text = data.decode("utf-8")
+                      for phrase in ("Mil Alas", "FresnoSoft", "Política de privacidad",
+                                     "Privacy policy", 'lang="es"', 'lang="en"', "mailto:"):
+                          if phrase not in text:
+                              raise ValueError(f"Falta {phrase} en la política")
+                  print(root + name, 200, hashlib.sha256(data).hexdigest(), flush=True)
+
+          for attempt in range(7):
+              try:
+                  check()
+                  break
+              except (OSError, ValueError) as error:
+                  if attempt == 6:
+                      raise
+                  print("Reintentando tras la propagación de Pages", error, flush=True)
+                  time.sleep(30)
