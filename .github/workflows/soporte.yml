@@ -1,0 +1,52 @@
+name: Sitio de soporte de Mil Alas
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/soporte.yml'
+      - 'index.html'
+      - 'privacidad.html'
+      - 'soporte.html'
+      - 'licencias.html'
+      - 'Godot.txt'
+      - 'OFL-*.txt'
+      - 'icono.png'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  preparar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Seleccionar solo los archivos públicos del sitio
+        run: |
+          mkdir -p sitio
+          cp index.html privacidad.html soporte.html licencias.html Godot.txt OFL-dm-sans.txt OFL-lora.txt icono.png sitio/
+          grep -q 'Mil Alas' sitio/privacidad.html
+          grep -q 'FresnoSoft' sitio/privacidad.html
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: sitio
+          retention-days: 1
+  publicar:
+    needs: preparar
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - name: Desplegar la web de asistencia en GitHub Pages
+        id: pages
+        uses: actions/deploy-pages@v4
